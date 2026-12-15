@@ -48,6 +48,15 @@ async function createUniqueFile(directory: DirectoryHandle, name: string) {
   }
 }
 
+function downloadFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export const Route = createFileRoute("/playlists/$id")({
   validateSearch: (search: Record<string, unknown>): { add?: string } =>
     typeof search["add"] === "string" ? { add: search["add"] } : {},
@@ -127,14 +136,11 @@ function PlaylistDetail() {
     const pickerWindow = window as Window & {
       showDirectoryPicker?: (options?: { mode?: "readwrite" }) => Promise<DirectoryHandle>;
     };
-    if (!pickerWindow.showDirectoryPicker) {
-      toast.error("A escolha de pasta exige Chrome ou Edge atualizado no computador");
-      return;
-    }
-
     try {
       setSavingToPc(true);
-      const directory = await pickerWindow.showDirectoryPicker({ mode: "readwrite" });
+      const directory = pickerWindow.showDirectoryPicker
+        ? await pickerWindow.showDirectoryPicker({ mode: "readwrite" })
+        : null;
       let saved = 0;
       for (const track of localTracks) {
         if (!track.previewUrl) continue;
@@ -142,13 +148,22 @@ function PlaylistDetail() {
         if (!response.ok) throw new Error(`Falha ao baixar ${track.title}`);
         const blob = await response.blob();
         const fileName = `${safeFileName(track.artist)} - ${safeFileName(track.title)}.mp3`;
-        const file = await createUniqueFile(directory, fileName);
-        const writable = await file.createWritable();
-        await writable.write(blob);
-        await writable.close();
+        if (directory) {
+          const file = await createUniqueFile(directory, fileName);
+          const writable = await file.createWritable();
+          await writable.write(blob);
+          await writable.close();
+        } else {
+          downloadFile(blob, fileName);
+          await new Promise((resolve) => window.setTimeout(resolve, 300));
+        }
         saved++;
       }
-      toast.success(`${saved} ${saved === 1 ? "MP3 salvo" : "MP3s salvos"} na pasta escolhida`);
+      toast.success(
+        directory
+          ? `${saved} ${saved === 1 ? "MP3 salvo" : "MP3s salvos"} na pasta escolhida`
+          : `${saved} ${saved === 1 ? "download iniciado" : "downloads iniciados"}. Escolha onde salvar cada arquivo no navegador.`,
+      );
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       toast.error(err instanceof Error ? err.message : "Falha ao salvar os MP3s no computador");
