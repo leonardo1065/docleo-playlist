@@ -97,9 +97,8 @@ function PlaylistDetail() {
   const [savingToPc, setSavingToPc] = useState(false);
   const [trackSelection, setTrackSelection] = useState<{
     playlistId: string;
-    active: boolean;
     ids: string[];
-  }>({ playlistId: id, active: false, ids: [] });
+  }>({ playlistId: id, ids: [] });
   const fileRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -145,7 +144,6 @@ function PlaylistDetail() {
   const localTracks = playlist.tracks.filter(
     (track) => track.id.startsWith("local-") && track.previewUrl,
   );
-  const selectingTracks = trackSelection.playlistId === id && trackSelection.active;
   const selectedTrackIds = trackSelection.playlistId === id ? trackSelection.ids : [];
   const selectedLocalTracks = localTracks.filter((track) => selectedTrackIds.includes(track.id));
   const allLocalTracksSelected =
@@ -245,51 +243,30 @@ function PlaylistDetail() {
               <Upload className="size-4" />
               {uploading ? "Enviando..." : "Adicionar MP3 do PC"}
             </Button>
-            {playlist.tracks.length > 0 ? (
+            {localTracks.length > 0 ? (
               <>
                 <Button
                   variant="outline"
                   className="rounded-full"
                   disabled={savingToPc}
-                  onClick={() => {
-                    setTrackSelection({ playlistId: id, active: !selectingTracks, ids: [] });
-                  }}
+                  onClick={() =>
+                    setTrackSelection({
+                      playlistId: id,
+                      ids: allLocalTracksSelected ? [] : localTracks.map((track) => track.id),
+                    })
+                  }
                 >
-                  {selectingTracks ? "Cancelar seleção" : "Selecionar músicas"}
+                  <Check className="size-4" />
+                  {allLocalTracksSelected ? "Desmarcar todas" : "Selecionar todas"}
                 </Button>
-                {selectingTracks && localTracks.length > 0 ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      className="rounded-full"
-                      disabled={savingToPc}
-                      onClick={() =>
-                        setTrackSelection({
-                          playlistId: id,
-                          active: true,
-                          ids: allLocalTracksSelected ? [] : localTracks.map((track) => track.id),
-                        })
-                      }
-                    >
-                      <Check className="size-4" />
-                      {allLocalTracksSelected ? "Desmarcar todas" : "Selecionar todas"}
-                    </Button>
-                    <Button
-                      className="rounded-full"
-                      disabled={savingToPc || selectedLocalTracks.length === 0}
-                      onClick={() => void saveLocalTracksToPc(selectedLocalTracks)}
-                    >
-                      <ArrowDownToLine className="size-4" />
-                      Baixar selecionadas ({selectedLocalTracks.length})
-                    </Button>
-                  </>
-                ) : null}
-                {selectingTracks ? (
-                  <p className="self-center text-xs text-muted-foreground">
-                    Só MP3s enviados do PC podem ser baixados; faixas do YouTube e prévias não têm
-                    arquivo completo disponível.
-                  </p>
-                ) : null}
+                <Button
+                  className="rounded-full"
+                  disabled={savingToPc || selectedLocalTracks.length === 0}
+                  onClick={() => void saveLocalTracksToPc(selectedLocalTracks)}
+                >
+                  <ArrowDownToLine className="size-4" />
+                  Baixar selecionadas ({selectedLocalTracks.length})
+                </Button>
               </>
             ) : null}
             <Button
@@ -304,8 +281,14 @@ function PlaylistDetail() {
               onClick={() => void saveLocalTracksToPc()}
             >
               <ArrowDownToLine className="size-4" />
-              {savingToPc ? "Salvando..." : "Salvar MP3s no PC"}
+              {savingToPc ? "Salvando..." : "Baixar todos os MP3s"}
             </Button>
+            {playlist.tracks.length > localTracks.length ? (
+              <p className="self-center text-xs text-muted-foreground">
+                Só MP3s enviados do PC podem ser selecionados; faixas do YouTube e prévias não têm
+                arquivo completo disponível.
+              </p>
+            ) : null}
             {playlist.tracks.length > 0 ? (
               <Button className="rounded-full" onClick={() => setQueueIndex(0)}>
                 <Play className="size-4" />
@@ -370,26 +353,23 @@ function PlaylistDetail() {
                 onTogglePlay={() =>
                   setQueueIndex(currentTrack?.id === track.id ? null : i)
                 }
-                selected={selectingTracks && selectedTrackIds.includes(track.id)}
+                selected={selectedTrackIds.includes(track.id)}
                 selectionDisabled={
-                  selectingTracks && !(track.id.startsWith("local-") && track.previewUrl)
+                  !(track.id.startsWith("local-") && track.previewUrl)
                 }
                 onToggleSelect={
-                  selectingTracks
-                    ? () => {
-                        if (!track.id.startsWith("local-") || !track.previewUrl) return;
-                        setTrackSelection((current) => {
-                          const ids = current.playlistId === id ? current.ids : [];
-                          return {
-                            playlistId: id,
-                            active: true,
-                            ids: ids.includes(track.id)
-                              ? ids.filter((selectedId) => selectedId !== track.id)
-                              : [...ids, track.id],
-                          };
-                        });
-                      }
-                    : undefined
+                  () => {
+                    if (!track.id.startsWith("local-") || !track.previewUrl) return;
+                    setTrackSelection((current) => {
+                      const ids = current.playlistId === id ? current.ids : [];
+                      return {
+                        playlistId: id,
+                        ids: ids.includes(track.id)
+                          ? ids.filter((selectedId) => selectedId !== track.id)
+                          : [...ids, track.id],
+                      };
+                    });
+                  }
                 }
                 action={
                   <button
