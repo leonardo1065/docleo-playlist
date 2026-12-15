@@ -3,6 +3,7 @@ import { Eye, EyeOff, Minus, Plus, SkipBack, SkipForward, Square } from "lucide-
 import type { Track } from "@/lib/itunes.functions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { getOfflineAudio } from "@/lib/offline-audio";
 
 type YTPlayer = {
   loadVideoById: (id: string) => void;
@@ -153,27 +154,53 @@ export function PlaylistPlayer({ tracks, index, onIndexChange, onStop, onProgres
   useEffect(() => {
     if (!track || track.youtubeId) return;
     setProgress({ currentMs: 0, durationMs: track.durationMs });
-    if (!track.previewUrl) {
-      const t = setTimeout(() => nextRef.current(), 400);
-      return () => clearTimeout(t);
-    }
-    const audio = new Audio(track.previewUrl);
-    audio.volume = volumeRef.current / 100;
-    audioRef.current = audio;
-    const onEnd = () => nextRef.current();
-    const onTime = () =>
-      setProgress({
-        currentMs: audio.currentTime * 1000,
-        durationMs: (audio.duration || track.durationMs / 1000) * 1000,
+    let cancelled = false;
+    let audio: HTMLAudioElement | null = null;
+    let offlineUrl: string | null = null;
+    let skipTimer: number | null = null;
+    let onEnd: (() => void) | null = null;
+    let onTime: (() => void) | null = null;
+
+    const cachedAudio = track.id.startsWith("local-")
+      ? getOfflineAudio(track.id)
+      : Promise.resolve(null);
+    void cachedAudio
+      .catch(() => null)
+      .then((cachedAudio) => {
+        if (cancelled) return;
+        const audioUrl = cachedAudio
+          ? (offlineUrl = URL.createObjectURL(cachedAudio))
+          : track.previewUrl;
+        if (!audioUrl) {
+          skipTimer = window.setTimeout(() => nextRef.current(), 400);
+          return;
+        }
+        audio = new Audio(audioUrl);
+        audio.volume = volumeRef.current / 100;
+        audioRef.current = audio;
+        onEnd = () => nextRef.current();
+        onTime = () => {
+          if (!audio) return;
+          setProgress({
+            currentMs: audio.currentTime * 1000,
+            durationMs: (audio.duration || track.durationMs / 1000) * 1000,
+          });
+        };
+        audio.addEventListener("ended", onEnd);
+        audio.addEventListener("timeupdate", onTime);
+        void audio.play().catch(() => undefined);
       });
-    audio.addEventListener("ended", onEnd);
-    audio.addEventListener("timeupdate", onTime);
-    void audio.play().catch(() => undefined);
+
     return () => {
-      audio.removeEventListener("ended", onEnd);
-      audio.removeEventListener("timeupdate", onTime);
-      audio.pause();
-      audioRef.current = null;
+      cancelled = true;
+      if (skipTimer !== null) window.clearTimeout(skipTimer);
+      if (audio) {
+        if (onEnd) audio.removeEventListener("ended", onEnd);
+        if (onTime) audio.removeEventListener("timeupdate", onTime);
+        audio.pause();
+        audioRef.current = null;
+      }
+      if (offlineUrl) URL.revokeObjectURL(offlineUrl);
     };
   }, [track, index, playbackCycle]);
 

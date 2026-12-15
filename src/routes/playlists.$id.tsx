@@ -17,6 +17,7 @@ import { PlaylistPlayer } from "@/components/PlaylistPlayer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { saveOfflineAudio } from "@/lib/offline-audio";
 import {
   Dialog,
   DialogContent,
@@ -95,6 +96,7 @@ function PlaylistDetail() {
   const [progress, setProgress] = useState<{ currentMs: number; durationMs: number } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [savingToPc, setSavingToPc] = useState(false);
+  const [preparingOffline, setPreparingOffline] = useState(false);
   const [trackSelection, setTrackSelection] = useState<{
     playlistId: string;
     ids: string[];
@@ -189,6 +191,22 @@ function PlaylistDetail() {
     }
   };
 
+  const prepareTracksForOffline = async (tracksToPrepare = localTracks) => {
+    try {
+      setPreparingOffline(true);
+      for (const track of tracksToPrepare) {
+        if (track.previewUrl) await saveOfflineAudio(track.id, track.previewUrl);
+      }
+      toast.success(
+        `${tracksToPrepare.length} ${tracksToPrepare.length === 1 ? "MP3 preparado" : "MP3s preparados"} para tocar sem internet neste tablet`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Falha ao preparar áudio offline");
+    } finally {
+      setPreparingOffline(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <SiteHeader />
@@ -261,11 +279,27 @@ function PlaylistDetail() {
                 </Button>
                 <Button
                   className="rounded-full"
-                  disabled={savingToPc || selectedLocalTracks.length === 0}
+                  disabled={savingToPc || preparingOffline || selectedLocalTracks.length === 0}
                   onClick={() => void saveLocalTracksToPc(selectedLocalTracks)}
                 >
                   <ArrowDownToLine className="size-4" />
                   Baixar selecionadas ({selectedLocalTracks.length})
+                </Button>
+                <Button
+                  variant="outline"
+                  className="rounded-full"
+                  disabled={savingToPc || preparingOffline || selectedLocalTracks.length === 0}
+                  onClick={() => void prepareTracksForOffline(selectedLocalTracks)}
+                >
+                  {preparingOffline ? "Preparando..." : "Preparar selecionadas para offline"}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="rounded-full"
+                  disabled={savingToPc || preparingOffline}
+                  onClick={() => void prepareTracksForOffline()}
+                >
+                  Preparar todos para offline
                 </Button>
               </>
             ) : null}
