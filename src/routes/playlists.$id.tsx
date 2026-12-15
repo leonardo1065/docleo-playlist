@@ -245,7 +245,7 @@ function PlaylistDetail() {
               <Upload className="size-4" />
               {uploading ? "Enviando..." : "Adicionar MP3 do PC"}
             </Button>
-            {localTracks.length > 0 ? (
+            {playlist.tracks.length > 0 ? (
               <>
                 <Button
                   variant="outline"
@@ -257,7 +257,7 @@ function PlaylistDetail() {
                 >
                   {selectingTracks ? "Cancelar seleção" : "Selecionar músicas"}
                 </Button>
-                {selectingTracks ? (
+                {selectingTracks && localTracks.length > 0 ? (
                   <>
                     <Button
                       variant="outline"
@@ -283,6 +283,12 @@ function PlaylistDetail() {
                       Baixar selecionadas ({selectedLocalTracks.length})
                     </Button>
                   </>
+                ) : null}
+                {selectingTracks ? (
+                  <p className="self-center text-xs text-muted-foreground">
+                    Só MP3s enviados do PC podem ser baixados; faixas do YouTube e prévias não têm
+                    arquivo completo disponível.
+                  </p>
                 ) : null}
               </>
             ) : null}
@@ -365,9 +371,13 @@ function PlaylistDetail() {
                   setQueueIndex(currentTrack?.id === track.id ? null : i)
                 }
                 selected={selectingTracks && selectedTrackIds.includes(track.id)}
+                selectionDisabled={
+                  selectingTracks && !(track.id.startsWith("local-") && track.previewUrl)
+                }
                 onToggleSelect={
-                  selectingTracks && track.id.startsWith("local-") && track.previewUrl
-                    ? () =>
+                  selectingTracks
+                    ? () => {
+                        if (!track.id.startsWith("local-") || !track.previewUrl) return;
                         setTrackSelection((current) => {
                           const ids = current.playlistId === id ? current.ids : [];
                           return {
@@ -377,7 +387,8 @@ function PlaylistDetail() {
                               ? ids.filter((selectedId) => selectedId !== track.id)
                               : [...ids, track.id],
                           };
-                        })
+                        });
+                      }
                     : undefined
                 }
                 action={

@@ -11,6 +11,7 @@ type Props = {
   onTogglePlay: () => void;
   selected?: boolean;
   onToggleSelect?: () => void;
+  selectionDisabled?: boolean;
   action?: React.ReactNode;
   inlinePlayer?: boolean;
   progress?: Progress | null | undefined;
@@ -22,21 +23,22 @@ export function TrackRow({
   onTogglePlay,
   selected,
   onToggleSelect,
+  selectionDisabled = false,
   action,
   inlinePlayer = true,
   progress,
 }: Props) {
   const selectable = typeof onToggleSelect === "function";
+  const canSelect = selectable && !selectionDisabled;
   const playable = Boolean(track.previewUrl || track.youtubeId);
 
   return (
     <div
       className={cn(
         "rounded-xl border border-border bg-card transition-all",
-        selectable && "cursor-pointer hover:border-primary/40 hover:shadow-sm",
-        selected && "border-primary bg-primary/5",
+        canSelect && "hover:border-primary/40 hover:shadow-sm",
+        canSelect && selected && "border-primary bg-primary/5",
       )}
-      onClick={selectable ? onToggleSelect : undefined}
     >
     <div
       className={cn(
@@ -91,19 +93,19 @@ export function TrackRow({
       {action}
 
       {selectable ? (
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-5 shrink-0 items-center justify-center rounded-md border border-border transition-colors",
-            selected && "border-primary bg-primary text-primary-foreground",
-          )}
-        >
-          {selected ? (
-            <svg viewBox="0 0 20 20" fill="currentColor" className="size-3.5">
-              <path d="M8 13.2 4.8 10l-1.2 1.2L8 15.6l8.4-8.4-1.2-1.2z" />
-            </svg>
-          ) : null}
-        </span>
+        <input
+          type="checkbox"
+          aria-label={`Selecionar ${track.title}`}
+          title={
+            selectionDisabled
+              ? "Somente MP3s enviados do computador podem ser baixados"
+              : undefined
+          }
+          checked={Boolean(selected)}
+          disabled={selectionDisabled}
+          onChange={() => onToggleSelect?.()}
+          className="size-5 shrink-0 accent-primary disabled:cursor-not-allowed disabled:opacity-40"
+        />
       ) : null}
     </div>
       {progress && progress.durationMs > 0 ? (
