@@ -1,6 +1,15 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, ArrowLeft, Pencil, Play, Trash2, Upload, X } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowLeft,
+  Check,
+  Pencil,
+  Play,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { SiteHeader } from "@/components/SiteHeader";
 import { TrackRow } from "@/components/TrackRow";
@@ -86,6 +95,11 @@ function PlaylistDetail() {
   const [progress, setProgress] = useState<{ currentMs: number; durationMs: number } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [savingToPc, setSavingToPc] = useState(false);
+  const [trackSelection, setTrackSelection] = useState<{
+    playlistId: string;
+    active: boolean;
+    ids: string[];
+  }>({ playlistId: id, active: false, ids: [] });
   const fileRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -131,8 +145,13 @@ function PlaylistDetail() {
   const localTracks = playlist.tracks.filter(
     (track) => track.id.startsWith("local-") && track.previewUrl,
   );
+  const selectingTracks = trackSelection.playlistId === id && trackSelection.active;
+  const selectedTrackIds = trackSelection.playlistId === id ? trackSelection.ids : [];
+  const selectedLocalTracks = localTracks.filter((track) => selectedTrackIds.includes(track.id));
+  const allLocalTracksSelected =
+    localTracks.length > 0 && selectedLocalTracks.length === localTracks.length;
 
-  const saveLocalTracksToPc = async () => {
+  const saveLocalTracksToPc = async (tracksToSave = localTracks) => {
     const pickerWindow = window as Window & {
       showDirectoryPicker?: (options?: { mode?: "readwrite" }) => Promise<DirectoryHandle>;
     };
@@ -142,7 +161,7 @@ function PlaylistDetail() {
         ? await pickerWindow.showDirectoryPicker({ mode: "readwrite" })
         : null;
       let saved = 0;
-      for (const track of localTracks) {
+      for (const track of tracksToSave) {
         if (!track.previewUrl) continue;
         const response = await fetch(track.previewUrl);
         if (!response.ok) throw new Error(`Falha ao baixar ${track.title}`);
@@ -226,6 +245,47 @@ function PlaylistDetail() {
               <Upload className="size-4" />
               {uploading ? "Enviando..." : "Adicionar MP3 do PC"}
             </Button>
+            {localTracks.length > 0 ? (
+              <>
+                <Button
+                  variant="outline"
+                  className="rounded-full"
+                  disabled={savingToPc}
+                  onClick={() => {
+                    setTrackSelection({ playlistId: id, active: !selectingTracks, ids: [] });
+                  }}
+                >
+                  {selectingTracks ? "Cancelar seleção" : "Selecionar músicas"}
+                </Button>
+                {selectingTracks ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      className="rounded-full"
+                      disabled={savingToPc}
+                      onClick={() =>
+                        setTrackSelection({
+                          playlistId: id,
+                          active: true,
+                          ids: allLocalTracksSelected ? [] : localTracks.map((track) => track.id),
+                        })
+                      }
+                    >
+                      <Check className="size-4" />
+                      {allLocalTracksSelected ? "Desmarcar todas" : "Selecionar todas"}
+                    </Button>
+                    <Button
+                      className="rounded-full"
+                      disabled={savingToPc || selectedLocalTracks.length === 0}
+                      onClick={() => void saveLocalTracksToPc(selectedLocalTracks)}
+                    >
+                      <ArrowDownToLine className="size-4" />
+                      Baixar selecionadas ({selectedLocalTracks.length})
+                    </Button>
+                  </>
+                ) : null}
+              </>
+            ) : null}
             <Button
               variant="outline"
               className="rounded-full"
@@ -304,11 +364,30 @@ function PlaylistDetail() {
                 onTogglePlay={() =>
                   setQueueIndex(currentTrack?.id === track.id ? null : i)
                 }
+                selected={selectingTracks && selectedTrackIds.includes(track.id)}
+                onToggleSelect={
+                  selectingTracks && track.id.startsWith("local-") && track.previewUrl
+                    ? () =>
+                        setTrackSelection((current) => {
+                          const ids = current.playlistId === id ? current.ids : [];
+                          return {
+                            playlistId: id,
+                            active: true,
+                            ids: ids.includes(track.id)
+                              ? ids.filter((selectedId) => selectedId !== track.id)
+                              : [...ids, track.id],
+                          };
+                        })
+                    : undefined
+                }
                 action={
                   <button
                     type="button"
                     aria-label={`Remover ${track.title}`}
-                    onClick={() => removeTrack(playlist.id, track.id)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      removeTrack(playlist.id, track.id);
+                    }}
                     className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                   >
                     <X className="size-4" />
