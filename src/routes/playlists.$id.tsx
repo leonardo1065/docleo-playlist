@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pencil, Play, Trash2, Upload, X } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, Pencil, Play, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { SiteHeader } from "@/components/SiteHeader";
 import { TrackRow } from "@/components/TrackRow";
@@ -15,6 +15,38 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { usePlaylists, formatDuration } from "@/lib/playlists";
+
+type DirectoryFileHandle = {
+  createWritable: () => Promise<{
+    write: (data: Blob) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
+};
+
+type DirectoryHandle = {
+  getFileHandle: (name: string, options?: { create?: boolean }) => Promise<DirectoryFileHandle>;
+};
+
+function safeFileName(value: string) {
+  return (
+    value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/g, "").trim() || "Música"
+  );
+}
+
+async function createUniqueFile(directory: DirectoryHandle, name: string) {
+  const base = name.replace(/\.mp3$/i, "");
+  let candidate = `${base}.mp3`;
+  let number = 2;
+  while (true) {
+    try {
+      await directory.getFileHandle(candidate);
+      candidate = `${base} (${number++}).mp3`;
+    } catch (error) {
+      if (!(error instanceof DOMException) || error.name !== "NotFoundError") throw error;
+      return directory.getFileHandle(candidate, { create: true });
+    }
+  }
+}
 
 export const Route = createFileRoute("/playlists/$id")({
   validateSearch: (search: Record<string, unknown>): { add?: string } =>
@@ -44,6 +76,7 @@ function PlaylistDetail() {
   const [queueIndex, setQueueIndex] = useState<number | null>(null);
   const [progress, setProgress] = useState<{ currentMs: number; durationMs: number } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [savingToPc, setSavingToPc] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -86,6 +119,43 @@ function PlaylistDetail() {
   }
 
   const total = playlist.tracks.reduce((acc, t) => acc + t.durationMs, 0);
+  const localTracks = playlist.tracks.filter(
+    (track) => track.id.startsWith("local-") && track.previewUrl,
+  );
+
+  const saveLocalTracksToPc = async () => {
+    const pickerWindow = window as Window & {
+      showDirectoryPicker?: (options?: { mode?: "readwrite" }) => Promise<DirectoryHandle>;
+    };
+    if (!pickerWindow.showDirectoryPicker) {
+      toast.error("A escolha de pasta exige Chrome ou Edge atualizado no computador");
+      return;
+    }
+
+    try {
+      setSavingToPc(true);
+      const directory = await pickerWindow.showDirectoryPicker({ mode: "readwrite" });
+      let saved = 0;
+      for (const track of localTracks) {
+        if (!track.previewUrl) continue;
+        const response = await fetch(track.previewUrl);
+        if (!response.ok) throw new Error(`Falha ao baixar ${track.title}`);
+        const blob = await response.blob();
+        const fileName = `${safeFileName(track.artist)} - ${safeFileName(track.title)}.mp3`;
+        const file = await createUniqueFile(directory, fileName);
+        const writable = await file.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        saved++;
+      }
+      toast.success(`${saved} ${saved === 1 ? "MP3 salvo" : "MP3s salvos"} na pasta escolhida`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      toast.error(err instanceof Error ? err.message : "Falha ao salvar os MP3s no computador");
+    } finally {
+      setSavingToPc(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -140,6 +210,20 @@ function PlaylistDetail() {
             >
               <Upload className="size-4" />
               {uploading ? "Enviando..." : "Adicionar MP3 do PC"}
+            </Button>
+            <Button
+              variant="outline"
+              className="rounded-full"
+              disabled={savingToPc || localTracks.length === 0}
+              title={
+                localTracks.length === 0
+                  ? "Adicione MP3s do computador para salvá-los em uma pasta"
+                  : undefined
+              }
+              onClick={() => void saveLocalTracksToPc()}
+            >
+              <ArrowDownToLine className="size-4" />
+              {savingToPc ? "Salvando..." : "Salvar MP3s no PC"}
             </Button>
             {playlist.tracks.length > 0 ? (
               <Button className="rounded-full" onClick={() => setQueueIndex(0)}>
